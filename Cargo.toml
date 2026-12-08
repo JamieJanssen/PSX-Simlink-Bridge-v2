@@ -4,6 +4,10 @@ version = "2.0.0-beta.6"
 edition = "2021"
 rust-version = "1.95"
 
+[[bin]]
+name = "PSX-Simlink-Bridge-Windows-x64"
+path = "src/main.rs"
+
 [dependencies]
 simlink-source-sdk = "=1.0.3"
 
