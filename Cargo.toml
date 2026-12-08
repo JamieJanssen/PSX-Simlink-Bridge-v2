@@ -1,6 +1,6 @@
 [package]
 name = "psx_simlink_bridge"
-version = "2.0.0-beta.7"
+version = "2.0.0-beta.8"
 edition = "2021"
 rust-version = "1.95"
 
@@ -12,8 +12,14 @@ path = "src/main.rs"
 simlink-source-sdk = "=1.0.3"
 
 [target.'cfg(windows)'.dependencies]
-psx-updater = { git = "https://github.com/JamieJanssen/PSX-Updater", rev = "b9cfd616e00f572fde60df6ea58ca1e31e8d539b" }
+psx-updater = { git = "https://github.com/JamieJanssen/PSX-Updater", rev = "93a421c6631fe8bb9ddeae0577375bc94139f042" }
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
