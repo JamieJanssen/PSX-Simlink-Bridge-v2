@@ -11,7 +11,9 @@ cargo build --release
 cargo run --release
 ```
 
-Windows executable: `target/release/psx_simlink_bridge.exe` (includes the PSX icon).
+Windows executable: `target/release/PSX-Simlink-Bridge-Windows-x64.exe` (includes the PSX icon and matches the GitHub release asset name).
+
+The executable name also determines its INI filename. To retain previous settings, rename `psx_simlink_bridge.ini` to `PSX-Simlink-Bridge-Windows-x64.ini` alongside the new executable. The Cargo binary target currently uses the same name on other platforms; platform-specific packaging will be handled separately.
 
 ## Connection and telemetry
 
