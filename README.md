@@ -1,6 +1,6 @@
 # PSX Simlink Bridge
 
-Version 2.0.0-beta.5 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Version 2.0.0-beta.6 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Build and run
 
@@ -41,6 +41,12 @@ Windows startup modes:
 - `--help`: usage.
 
 The previous manual SimLink host and port options have been removed: discovery is handled by the official SDK. Displayed coordinates remain the original PSX coordinates.
+
+## Updates (Windows)
+
+Beta 6 integrates [PSX-Updater 0.1.0](https://github.com/JamieJanssen/PSX-Updater), pinned to a Git commit. It checks this repository's public Releases API on startup without blocking telemetry. Settings > Check for updates is enabled by default; Save applies immediately and persists in the INI. Disabled and headless launches make no update requests. The popup offers Download, Later and Skip version. Download opens the compatible Windows x64 release asset in the browser. No automatic installation. macOS/console update UI is not integrated yet.
+
+The displayed altitude now uses Qs562 indicated altitude, showing a dash until available. SimLink payload remains unchanged.
 
 Development build: compilation, live testing and CPU measurements of this revision are pending. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
 

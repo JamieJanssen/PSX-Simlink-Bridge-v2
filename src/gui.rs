@@ -13,6 +13,10 @@ const SAVE: u16 = 105;
 const CANCEL: u16 = 106;
 const SHOW: u16 = 107;
 const DEFAULTS: u16 = 108;
+const UPDATE_DOWNLOAD:u16=109;
+const UPDATE_LATER:u16=110;
+const UPDATE_SKIP:u16=111;
+fn update_config()->psx_updater::Config{psx_updater::Config{repository:"JamieJanssen/PSX-Simlink-Bridge-v2",version:env!("CARGO_PKG_VERSION"),asset:"PSX-Simlink-Bridge-Windows-x64.exe"}}
 const GREEN: u32 = 0x0078c854;
 const ORANGE: u32 = 0x004ba8e7;
 const BG: u32 = 0x001c1917;
@@ -20,8 +24,8 @@ const TEXT: u32 = 0x00f5f3f2;
 const MUTED: u32 = 0x00a59c96;
 fn w(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
 #[derive(Clone,PartialEq)]
-struct Config {host:String,port:u16,offset:f64,minimized:bool}
-impl Default for Config {fn default()->Self{Self{host:"127.0.0.1".into(),port:10747,offset:-17.0,minimized:false}}}
+struct Config {host:String,port:u16,offset:f64,minimized:bool,updates:bool,skipped:String}
+impl Default for Config {fn default()->Self{Self{host:"127.0.0.1".into(),port:10747,offset:-17.0,minimized:false,updates:true,skipped:String::new()}}}
 fn ini()->PathBuf {std::env::current_exe().unwrap_or_else(|_|PathBuf::from("psx_simlink_bridge.exe")).with_extension("ini")}
 fn load()->Config {
     let mut c=Config::default();
@@ -31,13 +35,15 @@ fn load()->Config {
                 "host" if !v.is_empty()=>c.host=v.into(),
                 "port"=>if let Ok(n)=v.parse::<u16>(){if n!=0{c.port=n}},
                 "offset"=>if let Ok(n)=v.parse::<f64>(){if n.is_finite(){c.offset=n}},
-                "start_minimized"=>c.minimized=matches!(v,"true"|"1"),_=>{}
+                "start_minimized"=>c.minimized=matches!(v,"true"|"1"),
+                "checkforupdates"=>c.updates=!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"),
+                "skipversion"=>c.skipped=v.into(),_=>{}
             }
         }}
     } c
 }
 fn save(c:&Config)->std::io::Result<()>{
-    std::fs::write(ini(),format!("[PSX]\nhost={}\nport={}\noffset={}\n\n[Window]\nstart_minimized={}\n",c.host,c.port,c.offset,c.minimized))
+    std::fs::write(ini(),format!("[PSX]\nhost={}\nport={}\noffset={}\n\n[Window]\nstart_minimized={}\n\n[Updater]\nCheckForUpdates={}\nSkipVersion={}\n",c.host,c.port,c.offset,c.minimized,c.updates,c.skipped))
 }
 pub(super) type Shared=Arc<Mutex<Model>>;
 pub(super) struct Model {
@@ -62,7 +68,7 @@ impl sdk::LogListener for Logger{
 }
 fn flight(s:&State)->[String;10]{
     if !s.ready(){return std::array::from_fn(|_|"—".into())}
-    [format!("{:.6}°",s.lat.unwrap()),format!("{:.6}°",s.lon.unwrap()),format!("{:.0} ft",s.alt.unwrap()),format!("{:.0}°",s.thdg.unwrap()),format!("{:.0}°",norm(s.thdg.unwrap()-s.mag_var)),format!("{:.0}°",s.bank.unwrap()),format!("{:.0} kt",s.ias.unwrap()),format!("{:.0} kt",s.tas.unwrap()),format!("{:.0} kt",s.gs),format!("{:04}",s.squawk)]
+    [format!("{:.6}°",s.lat.unwrap()),format!("{:.6}°",s.lon.unwrap()),s.indicated.map(|v|format!("{v:.0} ft")).unwrap_or_else(||"—".into()),format!("{:.0}°",s.thdg.unwrap()),format!("{:.0}°",norm(s.thdg.unwrap()-s.mag_var)),format!("{:.0}°",s.bank.unwrap()),format!("{:.0} kt",s.ias.unwrap()),format!("{:.0} kt",s.tas.unwrap()),format!("{:.0} kt",s.gs),format!("{:04}",s.squawk)]
 }
 fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Result<(),Box<dyn std::error::Error>>{
     let mut psx=tcp(&c.host,c.port)?;
@@ -72,7 +78,7 @@ fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Resul
     let mut state=State::fresh();let mut buffer=Vec::new();let mut temp=[0u8;8192];let mut rates=Rates::new();
     let mut last_psx=Instant::now();let mut last_ui=Instant::now();let mut last_log=Instant::now();
     loop {
-        if shared.lock().unwrap().config!=*c{return Ok(())}
+        if connection_changed(&shared.lock().unwrap().config,c){return Ok(())}
         match psx.read(&mut temp){
             Ok(0)=>return Err("PSX disconnected".into()),
             Ok(n)=>{
@@ -102,6 +108,7 @@ fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Resul
         }
     }
 }
+fn connection_changed(a:&Config,b:&Config)->bool{a.host!=b.host||a.port!=b.port||a.offset!=b.offset}
 fn worker(shared:Shared,link:Arc<LinkStatus>){
     let source=sdk::Source::new(sdk::SourceOptions{id:"aerowinx-psx".into(),display_name:"Aerowinx PSX".into()},vec![sdk::Event::TelemetryOwnship]);
     let result=source.on_state(link.clone()).and_then(|_|source.on_rejected(link.clone())).and_then(|_|source.start());
@@ -110,10 +117,10 @@ fn worker(shared:Shared,link:Arc<LinkStatus>){
         let c=shared.lock().unwrap().config.clone();
         if let Err(e)=session(&c,&shared,&source,&link){log(&shared,format!("[PSX] {e}"));}
         {let mut m=shared.lock().unwrap();m.psx=false;m.psx_status="Reconnecting".into();m.rx=0.;m.tx=0.;m.flight=std::array::from_fn(|_|"—".into());}
-        for _ in 0..20 {if shared.lock().unwrap().config!=c{break}thread::sleep(Duration::from_millis(100));}
+        for _ in 0..20 {if connection_changed(&shared.lock().unwrap().config,&c){break}thread::sleep(Duration::from_millis(100));}
     }
 }
-struct App{shared:Shared,link:Arc<LinkStatus>,hwnd:HWND,tray:bool,hidden:bool,badge:Option<bool>,taskbar:u32,font:HFONT,big:HFONT,settings:HWND,debug:HWND,edit:[HWND;4],debug_edit:HWND,debug_text:String,display_cache:Option<DisplaySnapshot>}
+struct App{shared:Shared,link:Arc<LinkStatus>,hwnd:HWND,tray:bool,hidden:bool,badge:Option<bool>,taskbar:u32,font:HFONT,big:HFONT,settings:HWND,debug:HWND,edit:[HWND;5],updater:psx_updater::Checker,headless:bool,update_dialog:HWND,update:Option<psx_updater::Update>,debug_edit:HWND,debug_text:String,display_cache:Option<DisplaySnapshot>}
 #[derive(PartialEq)]
 struct DisplaySnapshot {
     psx_status:String, link_status:String, psx:bool, connected:bool,
@@ -206,7 +213,7 @@ unsafe fn popup(app:&mut App){
 unsafe fn get_text(h:HWND)->String{let n=GetWindowTextLengthW(h);let mut b=vec![0u16;n as usize+1];let len=GetWindowTextW(h,b.as_mut_ptr(),n+1);String::from_utf16_lossy(&b[..len.max(0) as usize])}
 unsafe fn settings(app:&mut App){
     if app.settings!=0{ShowWindow(app.settings,SW_RESTORE);SetForegroundWindow(app.settings);return}
-    let h=CreateWindowExW(WS_EX_TOOLWINDOW,w("JamieJets.PSXSimlinkBridge.Dialog").as_ptr(),w("Settings").as_ptr(),WS_CAPTION|WS_SYSMENU, CW_USEDEFAULT,CW_USEDEFAULT,390,305,app.hwnd,0,GetModuleHandleW(null()),null());
+    let h=CreateWindowExW(WS_EX_TOOLWINDOW,w("JamieJets.PSXSimlinkBridge.Dialog").as_ptr(),w("Settings").as_ptr(),WS_CAPTION|WS_SYSMENU, CW_USEDEFAULT,CW_USEDEFAULT,390,345,app.hwnd,0,GetModuleHandleW(null()),null());
     if h==0{return}app.settings=h;
     let c=app.shared.lock().unwrap().config.clone();
     for (i,(label,value)) in [("PSX Host",c.host),("PSX Port",c.port.to_string()),("Position offset (m)",c.offset.to_string())].into_iter().enumerate(){
@@ -216,10 +223,24 @@ unsafe fn settings(app:&mut App){
     app.edit[3]=child(h,"BUTTON","Start minimized",0,15,135,220,25,WS_TABSTOP|BS_AUTOCHECKBOX as u32,app.font);
     SendMessageW(app.edit[3],0x00f1,c.minimized as usize,0);
     child(h,"STATIC","Use --headless to start without a window or\r\nnotification area icon.",0,15,162,345,44,0,app.font);
-    child(h,"BUTTON","Default",DEFAULTS,15,220,90,28,WS_TABSTOP,app.font);
-    child(h,"BUTTON","Save",SAVE,175,220,80,28,WS_TABSTOP,app.font);
-    child(h,"BUTTON","Cancel",CANCEL,265,220,90,28,WS_TABSTOP,app.font);
+    app.edit[4]=child(h,"BUTTON","Check for updates",0,15,210,270,25,WS_TABSTOP|BS_AUTOCHECKBOX as u32,app.font);
+    SendMessageW(app.edit[4],0x00f1,c.updates as usize,0);
+    child(h,"BUTTON","Default",DEFAULTS,15,260,90,28,WS_TABSTOP,app.font);
+    child(h,"BUTTON","Save",SAVE,175,260,80,28,WS_TABSTOP,app.font);
+    child(h,"BUTTON","Cancel",CANCEL,265,260,90,28,WS_TABSTOP,app.font);
     ShowWindow(h,SW_SHOW);SetForegroundWindow(h);
+}
+unsafe fn show_update(app:&mut App,u:psx_updater::Update){
+    let h=CreateWindowExW(WS_EX_TOOLWINDOW,w("JamieJets.PSXSimlinkBridge.Dialog").as_ptr(),w("Update available").as_ptr(),WS_CAPTION|WS_SYSMENU,CW_USEDEFAULT,CW_USEDEFAULT,400,225,app.hwnd,0,GetModuleHandleW(null()),null());
+    if h==0{return}
+    app.update_dialog=h;
+    child(h,"STATIC","A new version of PSX Simlink Bridge is available.",0,15,15,360,24,0,app.font);
+    child(h,"STATIC",&format!("Installed: {VERSION}"),0,15,48,360,24,0,app.font);
+    child(h,"STATIC",&format!("Available: {}",u.version),0,15,75,360,24,0,app.font);
+    child(h,"BUTTON","Skip version",UPDATE_SKIP,15,125,110,30,WS_TABSTOP,app.font);
+    child(h,"BUTTON","Later",UPDATE_LATER,145,125,100,30,WS_TABSTOP,app.font);
+    child(h,"BUTTON","Download",UPDATE_DOWNLOAD,265,125,105,30,WS_TABSTOP,app.font);
+    app.update=Some(u);ShowWindow(h,SW_SHOW);SetForegroundWindow(h);
 }
 unsafe fn debug(app:&mut App){
     if app.debug!=0{ShowWindow(app.debug,SW_RESTORE);SetForegroundWindow(app.debug);return}
@@ -239,8 +260,9 @@ unsafe extern "system" fn dialog_proc(h:HWND,msgid:u32,wp:WPARAM,lp:LPARAM)->LRE
                 SAVE=>{
                     let host=get_text(app.edit[0]).trim().to_string();let port=get_text(app.edit[1]).parse::<u16>();let offset=get_text(app.edit[2]).parse::<f64>();
                     if let (Ok(port),Ok(offset))=(port,offset){if !host.is_empty()&&!host.contains(['\r','\n'])&&port!=0&&offset.is_finite(){
-                        let c=Config{host,port,offset,minimized:SendMessageW(app.edit[3],0x00f0,0,0)==1};
-                        match save(&c){Ok(())=>{app.shared.lock().unwrap().config=c;PostMessageW(h,WM_CLOSE,0,0);},Err(e)=>msg(h,&format!("Cannot save INI: {e}"))}return 0;
+                        let skipped=app.shared.lock().unwrap().config.skipped.clone();
+                        let c=Config{host,port,offset,minimized:SendMessageW(app.edit[3],0x00f0,0,0)==1,updates:SendMessageW(app.edit[4],0x00f0,0,0)==1,skipped};
+                        match save(&c){Ok(())=>{let enabled=c.updates&&!app.headless;app.shared.lock().unwrap().config=c;app.updater.set_enabled(enabled,update_config());if !enabled && app.update_dialog!=0{PostMessageW(app.update_dialog,WM_CLOSE,0,0);}PostMessageW(h,WM_CLOSE,0,0);},Err(e)=>msg(h,&format!("Cannot save INI: {e}"))}return 0;
                     }}msg(h,"Enter a valid host, port and offset.");
                 },
                 DEFAULTS=>{
@@ -249,11 +271,19 @@ unsafe extern "system" fn dialog_proc(h:HWND,msgid:u32,wp:WPARAM,lp:LPARAM)->LRE
                     SetWindowTextW(app.edit[1],w(&c.port.to_string()).as_ptr());
                     SetWindowTextW(app.edit[2],w(&c.offset.to_string()).as_ptr());
                     SendMessageW(app.edit[3],0x00f1,c.minimized as usize,0);
+                    SendMessageW(app.edit[4],0x00f1,c.updates as usize,0);
                 },
                 CANCEL=>{PostMessageW(h,WM_CLOSE,0,0);},_=>{}
             }0
         },
-        WM_CLOSE=>{if h==app.settings{app.settings=0;}if h==app.debug{app.debug=0;app.debug_edit=0;app.shared.lock().unwrap().debug=false;}DestroyWindow(h);0},
+        WM_COMMAND if h==app.update_dialog=>{
+            match wp as u16{
+                UPDATE_DOWNLOAD=>{if app.shared.lock().unwrap().config.updates&&!app.headless{if let Some(u)=&app.update{ShellExecuteW(h,w("open").as_ptr(),w(&u.url).as_ptr(),null(),null(),SW_SHOWNORMAL);}}},
+                UPDATE_SKIP=>{if let Some(u)=&app.update{let mut c=app.shared.lock().unwrap().config.clone();c.skipped=u.version.to_string();if save(&c).is_ok(){app.shared.lock().unwrap().config.skipped=c.skipped;}}},
+                UPDATE_LATER=>{},_=>return 0
+            }PostMessageW(h,WM_CLOSE,0,0);0
+        },
+        WM_CLOSE=>{if h==app.update_dialog{app.update_dialog=0;app.update=None;}if h==app.settings{app.settings=0;}if h==app.debug{app.debug=0;app.debug_edit=0;app.shared.lock().unwrap().debug=false;}DestroyWindow(h);0},
         WM_SIZE if h==app.debug&&app.debug_edit!=0=>{let mut r:RECT=zeroed();GetClientRect(h,&mut r);MoveWindow(app.debug_edit,0,0,r.right,r.bottom,1);0},
         _=>DefWindowProcW(h,msgid,wp,lp)
     }
@@ -279,6 +309,10 @@ unsafe extern "system" fn proc(h:HWND,id:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
         }0},
         x if x==WM_APP+3=>{DestroyWindow(h);0},
         WM_TIMER=>{
+            if let Some(result)=a.updater.poll(update_config()) {match result {
+                Ok(Some(u))=>{let eligible={let c=&a.shared.lock().unwrap().config;c.updates&&c.skipped!=u.version.to_string()};if eligible&&!a.headless&&a.update_dialog==0{show_update(a,u);}},
+                Err(e)=>{if a.shared.lock().unwrap().debug{log(&a.shared,format!("[Updater] {e}"));}},_=>{}
+            }}
             let psx=a.shared.lock().unwrap().psx;let good=psx&&a.link.connected();
             if !a.hidden{if !a.tray{a.tray=tray(a,NIM_ADD);}else if a.badge!=Some(good){tray(a,NIM_MODIFY);}}
             if IsWindowVisible(h)!=0 && IsIconic(h)==0{
@@ -322,7 +356,7 @@ pub(super) fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut wc:WNDCLASSW=zeroed();wc.lpfnWndProc=Some(proc);wc.hInstance=instance;wc.hIcon=icon;wc.hCursor=LoadCursorW(0,IDC_ARROW);let class=w(CLASS);wc.lpszClassName=class.as_ptr();
         if RegisterClassW(&wc)==0{return Err(std::io::Error::last_os_error().into())}
         let mut dialog:WNDCLASSW=zeroed();dialog.lpfnWndProc=Some(dialog_proc);dialog.hInstance=instance;dialog.hCursor=wc.hCursor;dialog.hbrBackground=(COLOR_WINDOW+1) as HBRUSH;let dc=w("JamieJets.PSXSimlinkBridge.Dialog");dialog.lpszClassName=dc.as_ptr();RegisterClassW(&dialog);
-        let mut app=Box::new(App{shared:shared.clone(),link:link.clone(),hwnd:0,tray:false,hidden:hide,badge:None,taskbar:RegisterWindowMessageW(w("TaskbarCreated").as_ptr()),font:font(15,false),big:font(23,true),settings:0,debug:0,edit:[0;4],debug_edit:0,debug_text:String::new(),display_cache:None});
+        let mut app=Box::new(App{shared:shared.clone(),link:link.clone(),hwnd:0,tray:false,hidden:hide,badge:None,taskbar:RegisterWindowMessageW(w("TaskbarCreated").as_ptr()),font:font(15,false),big:font(23,true),settings:0,debug:0,edit:[0;5],updater:psx_updater::Checker::default(),headless:hide,update_dialog:0,update:None,debug_edit:0,debug_text:String::new(),display_cache:None});
         let style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;let mut rect=RECT{left:0,top:0,right:510,bottom:380};AdjustWindowRectEx(&mut rect,style,0,0);
         let h=CreateWindowExW(0,class.as_ptr(),w(&format!("PSX Simlink Bridge {VERSION}")).as_ptr(),style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,0,0,instance,(&mut *app as *mut App).cast());
         if h==0{return Err(std::io::Error::last_os_error().into())}
@@ -332,6 +366,7 @@ pub(super) fn main()->Result<(),Box<dyn std::error::Error>>{
         child(h,"BUTTON","Exit",EXIT,400,340,90,28,WS_TABSTOP,app.font);
         if !hide{app.tray=tray(&mut app,NIM_ADD);if !c.minimized||!app.tray{ShowWindow(h,SW_SHOW);}if debug_start{debug(&mut app);}}
         SetTimer(h,1,500,None);thread::spawn(move||worker(shared,link));
+        app.updater.set_enabled(c.updates&&!hide,update_config());
         let mut message:MSG=zeroed();while GetMessageW(&mut message,0,0,0)>0{TranslateMessage(&message);DispatchMessageW(&message);}
         DeleteObject(app.font);DeleteObject(app.big);CloseHandle(mutex);
     }Ok(())

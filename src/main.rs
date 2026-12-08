@@ -152,7 +152,7 @@ fn draw_wait(psx:&str,simlink:&str){
 fn redraw(s:&State,rates:(f64,f64),simlink:&str){
     header("Connected",simlink,Some(rates));
     if !s.ready(){ row("Waiting for flight data"); bottom(); let _=std::io::stdout().flush(); return; }
-    row(&format!("LAT {:.6}   LON {:.6}   ALT {:.0} ft",s.lat.unwrap(),s.lon.unwrap(),s.alt.unwrap()));
+    row(&format!("LAT {:.6}   LON {:.6}   ALT {}",s.lat.unwrap(),s.lon.unwrap(),s.indicated.map(|v|format!("{v:.0} ft")).unwrap_or_else(||"—".into())));
     row(&format!("TRUE {:.0}   MAG {:.0}   BNK {:.0}°   IAS {:.0}   TAS {:.0}   GS {:.0}   SQWK {:04}",s.thdg.unwrap(),norm(s.thdg.unwrap()-s.mag_var),s.bank.unwrap(),s.ias.unwrap(),s.tas.unwrap(),s.gs,s.squawk));
     bottom();
     let _=std::io::stdout().flush();
