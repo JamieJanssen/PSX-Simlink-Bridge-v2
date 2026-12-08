@@ -24,8 +24,8 @@ const TEXT: u32 = 0x00f5f3f2;
 const MUTED: u32 = 0x00a59c96;
 fn w(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
 #[derive(Clone,PartialEq)]
-struct Config {host:String,port:u16,offset:f64,minimized:bool,updates:bool,skipped:String}
-impl Default for Config {fn default()->Self{Self{host:"127.0.0.1".into(),port:10747,offset:-17.0,minimized:false,updates:true,skipped:String::new()}}}
+struct Config {host:String,port:u16,offset:f64,minimized:bool,updates:bool,skipped:String,x:Option<i32>,y:Option<i32>}
+impl Default for Config {fn default()->Self{Self{host:"127.0.0.1".into(),port:10747,offset:-17.0,minimized:false,updates:true,skipped:String::new(),x:None,y:None}}}
 fn ini()->PathBuf {
     std::env::current_exe().unwrap_or_else(|_|PathBuf::from("PSX-Simlink-Bridge.exe")).with_file_name("PSX-Simlink-Bridge.ini")
 }
@@ -56,13 +56,15 @@ fn load()->Config {
                 "offset"=>if let Ok(n)=v.parse::<f64>(){if n.is_finite(){c.offset=n}},
                 "start_minimized"=>c.minimized=matches!(v,"true"|"1"),
                 "checkforupdates"=>c.updates=!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"),
-                "skipversion"=>c.skipped=v.into(),_=>{}
+                "skipversion"=>c.skipped=v.into(),
+                "x"=>c.x=v.parse().ok(),
+                "y"=>c.y=v.parse().ok(),_=>{}
             }
         }}
     } c
 }
 fn save(c:&Config)->std::io::Result<()>{
-    std::fs::write(ini(),format!("[PSX]\nhost={}\nport={}\noffset={}\n\n[Window]\nstart_minimized={}\n\n[Updater]\nCheckForUpdates={}\nSkipVersion={}\n",c.host,c.port,c.offset,c.minimized,c.updates,c.skipped))
+    std::fs::write(ini(),format!("[PSX]\nhost={}\nport={}\noffset={}\n\n[Window]\nstart_minimized={}\nx={}\ny={}\n\n[Updater]\nCheckForUpdates={}\nSkipVersion={}\n",c.host,c.port,c.offset,c.minimized,c.x.map(|n|n.to_string()).unwrap_or_default(),c.y.map(|n|n.to_string()).unwrap_or_default(),c.updates,c.skipped))
 }
 pub(super) type Shared=Arc<Mutex<Model>>;
 pub(super) struct Model {
@@ -139,7 +141,7 @@ fn worker(shared:Shared,link:Arc<LinkStatus>){
         for _ in 0..20 {if connection_changed(&shared.lock().unwrap().config,&c){break}thread::sleep(Duration::from_millis(100));}
     }
 }
-struct App{shared:Shared,link:Arc<LinkStatus>,hwnd:HWND,tray:bool,hidden:bool,badge:Option<bool>,taskbar:u32,font:HFONT,big:HFONT,settings:HWND,debug:HWND,edit:[HWND;5],updater:psx_updater::Checker,headless:bool,update_dialog:HWND,update:Option<psx_updater::Update>,debug_edit:HWND,debug_text:String,display_cache:Option<DisplaySnapshot>}
+struct App{shared:Shared,link:Arc<LinkStatus>,hwnd:HWND,tray:bool,hidden:bool,badge:Option<bool>,taskbar:u32,font:HFONT,big:HFONT,settings:HWND,debug:HWND,edit:[HWND;5],updater:psx_updater::Checker,headless:bool,update_dialog:HWND,update:Option<psx_updater::Update>,debug_edit:HWND,debug_text:String,display_cache:Option<DisplaySnapshot>,position_dirty:bool}
 #[derive(PartialEq)]
 struct DisplaySnapshot {
     psx_status:String, link_status:String, psx:bool, connected:bool,
@@ -216,6 +218,32 @@ unsafe fn tray(app:&mut App,op:u32)->bool{
         if ok{app.badge=Some(good);}ok
     }else{Shell_NotifyIconW(op,&d)!=0}
 }
+// Restore only to a currently available monitor, using its work area.
+unsafe fn restored_position(c:&Config,width:i32,height:i32)->(i32,i32){
+    let (Some(x),Some(y))=(c.x,c.y) else{return (CW_USEDEFAULT,CW_USEDEFAULT)};
+    let r=RECT{left:x,top:y,right:x.saturating_add(width),bottom:y.saturating_add(height)};
+    let monitor=MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST);
+    let mut info:MONITORINFO=zeroed();info.cbSize=size_of::<MONITORINFO>() as u32;
+    if monitor==0||GetMonitorInfoW(monitor,&mut info)==0{return (CW_USEDEFAULT,CW_USEDEFAULT)}
+    let work=info.rcWork;
+    (x.clamp(work.left,work.right.saturating_sub(width).max(work.left)),
+     y.clamp(work.top,work.bottom.saturating_sub(height).max(work.top)))
+}
+// Called only after a real move, not on every timer tick or during hidden startup.
+unsafe fn persist_position(app:&mut App){
+    if !app.position_dirty||IsIconic(app.hwnd)!=0||IsWindowVisible(app.hwnd)==0{return}
+    let mut r:RECT=zeroed();
+    if GetWindowRect(app.hwnd,&mut r)==0{return}
+    let mut c=app.shared.lock().unwrap().config.clone();
+    if c.x==Some(r.left)&&c.y==Some(r.top){app.position_dirty=false;return}
+    c.x=Some(r.left);c.y=Some(r.top);
+    // Preserve stored preferences rather than persisting session-only CLI overrides.
+    let mut disk=load();disk.x=c.x;disk.y=c.y;
+    if save(&disk).is_ok(){
+        let mut m=app.shared.lock().unwrap();m.config.x=c.x;m.config.y=c.y;
+        app.position_dirty=false;
+    }
+}
 unsafe fn show(app:&mut App){app.hidden=false;if !app.tray{app.tray=tray(app,NIM_ADD);}ShowWindow(app.hwnd,SW_RESTORE);SetForegroundWindow(app.hwnd);}
 unsafe fn about(app:&App){msg(app.hwnd,&format!("PSX Simlink Bridge\nVersion {VERSION}\n\nDeveloped by Jamie Janssen\nPowered by the official Navigraph Simlink Source SDK\nWritten in Rust\n\nhttps://github.com/JamieJanssen/PSX-Simlink-Bridge-v2\n© 2026 Jamie Janssen"));}
 unsafe fn popup(app:&mut App){
@@ -278,8 +306,8 @@ unsafe extern "system" fn dialog_proc(h:HWND,msgid:u32,wp:WPARAM,lp:LPARAM)->LRE
                 SAVE=>{
                     let host=get_text(app.edit[0]).trim().to_string();let port=get_text(app.edit[1]).parse::<u16>();let offset=get_text(app.edit[2]).parse::<f64>();
                     if let (Ok(port),Ok(offset))=(port,offset){if !host.is_empty()&&!host.contains(['\r','\n'])&&port!=0&&offset.is_finite(){
-                        let skipped=app.shared.lock().unwrap().config.skipped.clone();
-                        let c=Config{host,port,offset,minimized:SendMessageW(app.edit[3],0x00f0,0,0)==1,updates:SendMessageW(app.edit[4],0x00f0,0,0)==1,skipped};
+                        let (skipped,x,y)={let m=app.shared.lock().unwrap();(m.config.skipped.clone(),m.config.x,m.config.y)};
+                        let c=Config{host,port,offset,minimized:SendMessageW(app.edit[3],0x00f0,0,0)==1,updates:SendMessageW(app.edit[4],0x00f0,0,0)==1,skipped,x,y};
                         match save(&c){Ok(())=>{let enabled=c.updates&&!app.headless;app.shared.lock().unwrap().config=c;app.updater.set_enabled(enabled,update_config());if !enabled && app.update_dialog!=0{PostMessageW(app.update_dialog,WM_CLOSE,0,0);}PostMessageW(h,WM_CLOSE,0,0);},Err(e)=>msg(h,&format!("Cannot save INI: {e}"))}return 0;
                     }}msg(h,"Enter a valid host, port and offset.");
                 },
@@ -313,6 +341,7 @@ unsafe extern "system" fn proc(h:HWND,id:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
     if id==a.taskbar&&id!=0{a.tray=false;if !a.hidden{a.tray=tray(a,NIM_ADD);if !a.tray{ShowWindow(h,SW_SHOW);}}return 0}
     match id{
         WM_PAINT=>{paint(a);0},WM_ERASEBKGND=>1,
+        WM_EXITSIZEMOVE=>{a.position_dirty=true;persist_position(a);0},
         WM_SYSCOMMAND if wp & 0xfff0 == SC_MINIMIZE as usize=>{
             // Never put a working tray application in the taskbar's minimized state.
             if !a.hidden && !a.tray{a.tray=tray(a,NIM_ADD);}
@@ -344,7 +373,7 @@ unsafe extern "system" fn proc(h:HWND,id:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
                 if text!=a.debug_text{SetWindowTextW(a.debug_edit,w(&text).as_ptr());SendMessageW(a.debug_edit,0x00b1,usize::MAX,-1);SendMessageW(a.debug_edit,0x00b7,0,0);a.debug_text=text;}
             }0
         },
-        WM_DESTROY=>{if a.tray{tray(a,NIM_DELETE);}PostQuitMessage(0);0},
+        WM_DESTROY=>{persist_position(a);if a.tray{tray(a,NIM_DELETE);}PostQuitMessage(0);0},
         _=>DefWindowProcW(h,id,wp,lp)
     }
 }
@@ -374,9 +403,10 @@ pub(super) fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut wc:WNDCLASSW=zeroed();wc.lpfnWndProc=Some(proc);wc.hInstance=instance;wc.hIcon=icon;wc.hCursor=LoadCursorW(0,IDC_ARROW);let class=w(CLASS);wc.lpszClassName=class.as_ptr();
         if RegisterClassW(&wc)==0{return Err(std::io::Error::last_os_error().into())}
         let mut dialog:WNDCLASSW=zeroed();dialog.lpfnWndProc=Some(dialog_proc);dialog.hInstance=instance;dialog.hCursor=wc.hCursor;dialog.hbrBackground=(COLOR_WINDOW+1) as HBRUSH;let dc=w("JamieJets.PSXSimlinkBridge.Dialog");dialog.lpszClassName=dc.as_ptr();RegisterClassW(&dialog);
-        let mut app=Box::new(App{shared:shared.clone(),link:link.clone(),hwnd:0,tray:false,hidden:hide,badge:None,taskbar:RegisterWindowMessageW(w("TaskbarCreated").as_ptr()),font:font(15,false),big:font(23,true),settings:0,debug:0,edit:[0;5],updater:psx_updater::Checker::default(),headless:hide,update_dialog:0,update:None,debug_edit:0,debug_text:String::new(),display_cache:None});
+        let mut app=Box::new(App{shared:shared.clone(),link:link.clone(),hwnd:0,tray:false,hidden:hide,badge:None,taskbar:RegisterWindowMessageW(w("TaskbarCreated").as_ptr()),font:font(15,false),big:font(23,true),settings:0,debug:0,edit:[0;5],updater:psx_updater::Checker::default(),headless:hide,update_dialog:0,update:None,debug_edit:0,debug_text:String::new(),display_cache:None,position_dirty:false});
         let style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;let mut rect=RECT{left:0,top:0,right:510,bottom:380};AdjustWindowRectEx(&mut rect,style,0,0);
-        let h=CreateWindowExW(0,class.as_ptr(),w(&format!("PSX Simlink Bridge {VERSION}")).as_ptr(),style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,0,0,instance,(&mut *app as *mut App).cast());
+        let (x,y)=restored_position(&c,rect.right-rect.left,rect.bottom-rect.top);
+        let h=CreateWindowExW(0,class.as_ptr(),w(&format!("PSX Simlink Bridge {VERSION}")).as_ptr(),style,x,y,rect.right-rect.left,rect.bottom-rect.top,0,0,instance,(&mut *app as *mut App).cast());
         if h==0{return Err(std::io::Error::last_os_error().into())}
         child(h,"BUTTON","Settings",SETTINGS,20,340,100,28,WS_TABSTOP,app.font);
         child(h,"BUTTON","Debug",DEBUG,130,340,100,28,WS_TABSTOP,app.font);

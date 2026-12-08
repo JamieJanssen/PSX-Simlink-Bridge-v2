@@ -1,6 +1,6 @@
 # PSX Simlink Bridge
 
-Version 2.0.0-beta.8 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Version 2.0.0-beta.9 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Build and run
 
@@ -14,6 +14,10 @@ cargo run --release
 Windows executable: `target/release/PSX-Simlink-Bridge-Windows-x64.exe` (includes the PSX icon and matches the GitHub release asset name).
 
 The Windows INI filename is always `PSX-Simlink-Bridge.ini`, regardless of the executable name. If it is absent, existing settings are loaded from `PSX-Simlink-Bridge-Windows-x64.ini` or `psx_simlink_bridge.ini` (in that order), and the legacy file is renamed when possible. The Cargo binary target currently uses the same name on other platforms; platform-specific packaging will be handled separately.
+
+## Window position (Windows)
+
+Since beta.9, the main window saves its position after an interactive move in `[Window]` (`x` and `y`, signed screen coordinates). On startup the saved position is clamped to the nearest available monitor's work area. Tray/headless startup does not overwrite the position. Window size and other settings are unchanged. Window position and multi-monitor behavior still require Windows testing.
 
 ## Connection and telemetry
 
