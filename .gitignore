@@ -1,3 +1,5 @@
 /target/
 /psx_simlink_bridge.ini
 Cargo.lock
+/PSX-Simlink-Bridge-Windows-x64.ini
+/PSX-Simlink-Bridge.ini

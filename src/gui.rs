@@ -26,10 +26,29 @@ fn w(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
 #[derive(Clone,PartialEq)]
 struct Config {host:String,port:u16,offset:f64,minimized:bool,updates:bool,skipped:String}
 impl Default for Config {fn default()->Self{Self{host:"127.0.0.1".into(),port:10747,offset:-17.0,minimized:false,updates:true,skipped:String::new()}}}
-fn ini()->PathBuf {std::env::current_exe().unwrap_or_else(|_|PathBuf::from("psx_simlink_bridge.exe")).with_extension("ini")}
+fn ini()->PathBuf {
+    std::env::current_exe().unwrap_or_else(|_|PathBuf::from("PSX-Simlink-Bridge.exe")).with_file_name("PSX-Simlink-Bridge.ini")
+}
+fn read_ini()->std::io::Result<String> {
+    let path=ini();
+    match std::fs::read_to_string(&path) {
+        Err(e) if e.kind()==ErrorKind::NotFound=>{
+            for name in ["PSX-Simlink-Bridge-Windows-x64.ini","psx_simlink_bridge.ini"] {
+                let legacy=path.with_file_name(name);
+                if let Ok(contents)=std::fs::read_to_string(&legacy) {
+                    // Preserve existing settings even if migration fails (e.g. read-only directory).
+                    let _=std::fs::rename(&legacy,&path);
+                    return Ok(contents);
+                }
+            }
+            Err(e)
+        },
+        result=>result
+    }
+}
 fn load()->Config {
     let mut c=Config::default();
-    if let Ok(s)=std::fs::read_to_string(ini()) {
+    if let Ok(s)=read_ini() {
         for line in s.lines() {if let Some((k,v))=line.split_once('='){
             let v=v.trim();match k.trim().to_ascii_lowercase().as_str(){
                 "host" if !v.is_empty()=>c.host=v.into(),
