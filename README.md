@@ -1,6 +1,6 @@
 # PSX Simlink Bridge
 
-Version 2.0.0-beta.6 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Version 2.0.0-beta.7 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Build and run
 
@@ -16,6 +16,8 @@ Windows executable: `target/release/PSX-Simlink-Bridge-Windows-x64.exe` (include
 The executable name also determines its INI filename. To retain previous settings, rename `psx_simlink_bridge.ini` to `PSX-Simlink-Bridge-Windows-x64.ini` alongside the new executable. The Cargo binary target currently uses the same name on other platforms; platform-specific packaging will be handled separately.
 
 ## Connection and telemetry
+
+Since beta.7, the position offset is no longer displayed in the main window. It remains configurable in Settings; the default and telemetry behavior are unchanged.
 
 PSX defaults to 127.0.0.1:10747. The SDK discovers SimLink locally and via mDNS on the network, manages its connection independently of PSX, and handles reconnection and protocol rate limiting. The bridge registers as Aerowinx PSX.
 

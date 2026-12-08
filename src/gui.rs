@@ -124,7 +124,7 @@ struct App{shared:Shared,link:Arc<LinkStatus>,hwnd:HWND,tray:bool,hidden:bool,ba
 #[derive(PartialEq)]
 struct DisplaySnapshot {
     psx_status:String, link_status:String, psx:bool, connected:bool,
-    rx:String, tx:String, flight:[String;10], offset:String,
+    rx:String, tx:String, flight:[String;10],
 }
 impl App {
     fn snapshot(&self)->DisplaySnapshot {
@@ -132,7 +132,7 @@ impl App {
         let m=self.shared.lock().unwrap();
         DisplaySnapshot{psx_status:m.psx_status.clone(),link_status,psx:m.psx,connected,
             rx:format!("{:.1}",m.rx),tx:format!("{:.1}",m.tx),
-            flight:m.flight.clone(),offset:m.config.offset.to_string()}
+            flight:m.flight.clone()}
     }
 }
 unsafe fn child(parent:HWND,class:&str,label:&str,id:u16,x:i32,y:i32,width:i32,height:i32,style:u32,font:HFONT)->HWND{
@@ -165,7 +165,6 @@ unsafe fn paint(app:&App){
     for i in 0..9{let x=20+(i%3) as i32*160;let y=122+(i/3) as i32*58;
         draw(mem,app.font,x,y,150,20,labels[i],MUTED);draw(mem,app.big,x,y+20,155,30,&m.flight[i],TEXT);}
     draw(mem,app.font,20,300,230,25,&format!("Squawk {}",m.flight[9]),MUTED);
-    draw(mem,app.font,330,300,165,25,&format!("Offset {} m",m.config.offset),MUTED);
     drop(m);
     BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);EndPaint(app.hwnd,&ps);
 }
