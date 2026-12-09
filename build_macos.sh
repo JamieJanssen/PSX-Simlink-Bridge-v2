@@ -30,7 +30,7 @@ fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :PSXReleaseVersion $VERSION" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
-lipo -verify_arch arm64 "$APP/Contents/MacOS/PSX-Simlink-Bridge-macOS-arm64"
+lipo "$APP/Contents/MacOS/PSX-Simlink-Bridge-macOS-arm64" -verify_arch arm64
 codesign --force --sign - "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 rm -f "$ZIP"
