@@ -2,34 +2,57 @@
 
 Version 2.0.0-beta.11 (Windows x64 and macOS ARM64) — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
-## Build and run
+## Download
 
-Requires Rust 1.95 or newer. Beta 8 enables LTO, one codegen unit, symbol stripping and opt-level 3 for release builds. The updater now uses native WinHTTP and Windows TLS instead of compiling reqwest/rustls on Windows. The Windows maintainer confirmed the optimized executable is under 2 MB and beta.9 works.
+Download the latest version:
 
-```sh
+- [Windows x64 (.exe)](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases/latest/download/PSX-Simlink-Bridge-Windows-x64.exe)
+- [macOS ARM64 (.zip)](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases/latest/download/PSX-Simlink-Bridge-macOS-arm64.zip)
+
+[All releases](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases)
+
+The direct links are version-independent and require both assets to be available in the release marked Latest by GitHub. GitHub excludes pre-releases from these links.
+
+## Building from source
+
+Requires Rust 1.95 or newer. Run the following commands from the repository root.
+
+### Windows (x64)
+
+```cmd
+git pull
 cargo build --release
-cargo run --release
 ```
 
-Windows executable: `target/release/PSX-Simlink-Bridge-Windows-x64.exe` (includes the PSX icon and matches the GitHub release asset name).
+Output: `target/release/PSX-Simlink-Bridge-Windows-x64.exe`
 
-The Windows INI filename is always `PSX-Simlink-Bridge.ini`, regardless of the executable name. If it is absent, existing settings are loaded from `PSX-Simlink-Bridge-Windows-x64.ini` or `psx_simlink_bridge.ini` (in that order), and the legacy file is renamed when possible. The Cargo binary target retains its Windows name; the macOS packaging script renames the executable inside the app bundle.
+### macOS (Apple Silicon)
 
-## Build macOS (Apple Silicon)
+Requires native ARM64 Rust, Xcode Command Line Tools and the root `psx.icns`.
 
-Requires native ARM64 Rust 1.95+, Xcode Command Line Tools and the root `psx.icns`. Initial deployment target macOS 13.0 (not yet validated on that version). Intel/Universal builds are not included.
-
-```sh
+```bash
+git pull
 ./build_macos.sh
 ```
 
 Output:
+
 - `target/macos/PSX Simlink Bridge.app`
-- `target/macos/PSX-Simlink-Bridge-macOS-arm64.zip` (GitHub release asset)
+- `target/macos/PSX-Simlink-Bridge-macOS-arm64.zip`
 
-The script compiles Rust and native Objective-C/AppKit, creates the app bundle, ad-hoc signs and verifies it, and packages it using ditto. Ad-hoc signing is not notarization; Gatekeeper may still block downloaded builds.
+The build script automatically creates, ad-hoc signs, verifies and packages the application.
 
-Both platforms use the single package version in `Cargo.toml`. Both use the same Rust PSX/SDK worker and telemetry parser.
+Both platforms use the version defined in `Cargo.toml`.
+
+### Build details
+
+The release profile uses LTO, one codegen unit, symbol stripping and opt-level 3. Windows uses native WinHTTP and Windows TLS for update checks. The Windows executable includes the PSX icon and matches the GitHub release asset name.
+
+The Windows INI filename is always `PSX-Simlink-Bridge.ini`, regardless of the executable name. If it is absent, existing settings are loaded from `PSX-Simlink-Bridge-Windows-x64.ini` or `psx_simlink_bridge.ini` (in that order), and the legacy file is renamed when possible.
+
+The macOS build compiles Rust and native Objective-C/AppKit, renames the Cargo binary inside the app bundle, and packages it using ditto. The deployment target is macOS 13.0 (not yet validated on that version). Intel/Universal builds are not included. Ad-hoc signing is not notarization; Gatekeeper may still block downloaded builds.
+
+Both platforms use the same Rust PSX/SDK worker and telemetry parser.
 
 ## macOS interface and preferences
 
@@ -88,4 +111,3 @@ The displayed altitude now uses Qs562 indicated altitude, showing a dash until a
 
 macOS beta.1 built successfully and live telemetry was confirmed after a new position message. The initial-send fix in macOS beta.2 / Windows beta.10 still requires live testing, including both connection orders and reconnects. Beta.11 headless update alerts and unified versioning require testing on both platforms. The shared-worker refactor requires a Windows regression build. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
 
-Prebuilt binaries, when published, are available from the [Releases page](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases).
