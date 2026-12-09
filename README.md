@@ -1,6 +1,6 @@
 # PSX Simlink Bridge
 
-Windows 2.0.0-beta.9 | macOS 2.0.0-beta.1 (initial native port) — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Windows 2.0.0-beta.10 | macOS 2.0.0-beta.2 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Build and run
 
@@ -53,7 +53,7 @@ Since beta.7, the position offset is no longer displayed in the main window. It 
 
 PSX defaults to 127.0.0.1:10747. The SDK discovers SimLink locally and via mDNS on the network, manages its connection independently of PSX, and handles reconnection and protocol rate limiting. The bridge registers as Aerowinx PSX.
 
-New valid PSX `Qs121` position messages drive ownship emissions (typically around 5 Hz). Multiple positions received in one TCP read are coalesced to the latest state. The SDK applies its own 10 Hz limit and may coalesce or drop queued data; the bridge does not repeat old positions.
+New valid PSX `Qs121` position messages drive ownship emissions (typically around 5 Hz). Multiple positions received in one TCP read are coalesced to the latest state. The SDK applies its own 10 Hz limit and may coalesce or drop queued data; the bridge does not periodically repeat old positions. Since Windows beta.10 / macOS beta.2, one initial ownship submission is made as soon as the current PSX session has complete required flight data and SimLink is connected, even if no new Qs121 arrives. SimLink reconnects trigger a new initial submission; PSX reconnects discard the old state. Failed initial submissions retry on fresh positions or at most once per second while idle. After successful initialization, transmission remains event-driven.
 
 On Windows the bridge uses a native window and a persistent notification area icon with a green badge when both connections are active, or orange otherwise. Minimizing or closing the window hides it in the notification area; Exit stops the application. If Windows cannot register the tray icon, normal taskbar minimization remains available as a fallback. Settings, Debug and About are available from the window and tray menu. Debug shows recent SDK logs and telemetry diagnostics.
 
@@ -86,6 +86,6 @@ Windows and macOS can release independently: tags use semantic versions (e.g. `v
 
 The displayed altitude now uses Qs562 indicated altitude, showing a dash until available. SimLink payload remains unchanged.
 
-macOS beta.1: compilation, SDK discovery, live telemetry, updater, signing and window/menu behavior still require macOS testing. The shared-worker refactor requires a Windows regression build. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
+macOS beta.1 built successfully and live telemetry was confirmed after a new position message. The initial-send fix in macOS beta.2 / Windows beta.10 still requires live testing, including both connection orders and reconnects. Updater testing remains pending. The shared-worker refactor requires a Windows regression build. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
 
 Prebuilt binaries, when published, are available from the [Releases page](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases).

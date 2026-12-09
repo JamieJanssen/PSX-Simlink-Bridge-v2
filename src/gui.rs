@@ -320,7 +320,7 @@ pub(super) fn main()->Result<(),Box<dyn std::error::Error>>{
             CloseHandle(mutex);return Ok(())
         }
         let shared=Arc::new(Mutex::new(Model::new(c.clone(),debug_start&&!hide)));
-        let link=Arc::new(LinkStatus{state:Mutex::new(sdk::ConnectionState::Searching),rejection:Mutex::new(None),debug:false,shared:Some(shared.clone())});
+        let link=Arc::new(LinkStatus{state:Mutex::new(sdk::ConnectionState::Searching),connection_epoch:Default::default(),rejection:Mutex::new(None),debug:false,shared:Some(shared.clone())});
         sdk::set_logger(Arc::new(Logger(shared.clone())),sdk::LogLevel::Debug);
         let instance=GetModuleHandleW(null());let icon=LoadIconW(instance,1 as *const u16);
         let mut wc:WNDCLASSW=zeroed();wc.lpfnWndProc=Some(proc);wc.hInstance=instance;wc.hIcon=icon;wc.hCursor=LoadCursorW(0,IDC_ARROW);let class=w(CLASS);wc.lpszClassName=class.as_ptr();

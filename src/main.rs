@@ -186,6 +186,8 @@ fn payload(s: &State, offset: f64) -> sdk::TelemetryOwnshipEvent {
 
 struct LinkStatus {
     state: Mutex<sdk::ConnectionState>,
+    #[cfg(any(windows, target_os = "macos"))]
+    connection_epoch: std::sync::atomic::AtomicU64,
     rejection: Mutex<Option<String>>,
     debug: bool,
     #[cfg(any(windows, target_os = "macos"))]
@@ -205,6 +207,13 @@ impl LinkStatus {
                 format!("Refused: {code}{}", if *retrying {" (retrying)"} else {""}),
         }
     }
+    #[cfg(any(windows, target_os = "macos"))]
+    fn connected_epoch(&self) -> Option<u64> {
+        let state=self.state.lock().expect("state lock");
+        if matches!(&*state,sdk::ConnectionState::Connected { .. }) {
+            Some(self.connection_epoch.load(std::sync::atomic::Ordering::Relaxed))
+        } else { None }
+    }
     fn connected(&self) -> bool {
         matches!(&*self.state.lock().expect("state lock"), sdk::ConnectionState::Connected { .. })
     }
@@ -214,7 +223,15 @@ impl sdk::StateListener for LinkStatus {
         #[cfg(any(windows, target_os = "macos"))]
         if let Some(shared)=&self.shared { bridge::log(shared,format!("[SIMLINK] {state:?}")); }
         if self.debug { println!("[SIMLINK] {state:?}"); }
-        *self.state.lock().expect("state lock")=state;
+        {
+            let mut previous=self.state.lock().expect("state lock");
+            #[cfg(any(windows, target_os = "macos"))]
+            if !matches!(&*previous,sdk::ConnectionState::Connected { .. }) &&
+                matches!(&state,sdk::ConnectionState::Connected { .. }) {
+                self.connection_epoch.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+            }
+            *previous=state;
+        }
         *self.rejection.lock().expect("rejection lock")=None;
     }
 }

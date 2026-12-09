@@ -112,7 +112,7 @@ pub(super) fn main()->Result<(),Box<dyn Error>>{
     if !valid_host(&c.host)||c.port==0||!c.offset.is_finite(){return Err("Invalid configuration".into())}
     match unsafe{psx_lock_instance()}{1=>{},0=>{if !headless{unsafe{psx_notify_existing()}}return Ok(())},_=>return Err("Could not acquire macOS instance lock".into())}
     let shared=Arc::new(Mutex::new(Model::new(c.clone(),debug&&!headless)));
-    let link=Arc::new(LinkStatus{state:Mutex::new(sdk::ConnectionState::Searching),rejection:Mutex::new(None),debug:false,shared:Some(shared.clone())});
+    let link=Arc::new(LinkStatus{state:Mutex::new(sdk::ConnectionState::Searching),connection_epoch:Default::default(),rejection:Mutex::new(None),debug:false,shared:Some(shared.clone())});
     sdk::set_logger(Arc::new(Logger(shared.clone())),sdk::LogLevel::Debug);
     // Headless: no NSApplication or updater, only the shared worker.
     if headless{bridge::worker(shared,link);return Ok(())}
