@@ -123,12 +123,13 @@ pub(super) fn main()->Result<(),Box<dyn Error>>{
         // Poll the nonblocking checker on the main thread while telemetry runs independently.
         // Only initialize AppKit if a compatible, non-skipped update actually exists.
         let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
-        let mut pending=std::ptr::null_mut();
-        loop {
-            pending=psx_poll_update();
-            if !pending.is_null()||std::time::Instant::now()>=deadline {break}
+        let pending = loop {
+            let result = psx_poll_update();
+            if !result.is_null() || std::time::Instant::now() >= deadline {
+                break result;
+            }
             thread::sleep(std::time::Duration::from_millis(100));
-        }
+        };
         if !pending.is_null(){
             unsafe{psx_run_app(1,0,1,pending);psx_string_free(pending);}
         }
