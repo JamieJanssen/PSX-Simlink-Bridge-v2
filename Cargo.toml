@@ -15,6 +15,10 @@ simlink-source-sdk = "=1.0.3"
 psx-updater = { git = "https://github.com/JamieJanssen/PSX-Updater", rev = "93a421c6631fe8bb9ddeae0577375bc94139f042" }
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+psx-updater = { git = "https://github.com/JamieJanssen/PSX-Updater", rev = "93a421c6631fe8bb9ddeae0577375bc94139f042" }
+serde_json = "1"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 

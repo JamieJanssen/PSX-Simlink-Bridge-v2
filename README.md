@@ -1,10 +1,10 @@
 # PSX Simlink Bridge
 
-Version 2.0.0-beta.9 — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Windows 2.0.0-beta.9 | macOS 2.0.0-beta.1 (initial native port) — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Build and run
 
-Requires Rust 1.95 or newer. Beta 8 enables LTO, one codegen unit, symbol stripping and opt-level 3 for release builds. The updater now uses native WinHTTP and Windows TLS instead of compiling reqwest/rustls on Windows. Actual binary size and runtime behavior remain to be measured.
+Requires Rust 1.95 or newer. Beta 8 enables LTO, one codegen unit, symbol stripping and opt-level 3 for release builds. The updater now uses native WinHTTP and Windows TLS instead of compiling reqwest/rustls on Windows. The Windows maintainer confirmed the optimized executable is under 2 MB and beta.9 works.
 
 ```sh
 cargo build --release
@@ -13,7 +13,35 @@ cargo run --release
 
 Windows executable: `target/release/PSX-Simlink-Bridge-Windows-x64.exe` (includes the PSX icon and matches the GitHub release asset name).
 
-The Windows INI filename is always `PSX-Simlink-Bridge.ini`, regardless of the executable name. If it is absent, existing settings are loaded from `PSX-Simlink-Bridge-Windows-x64.ini` or `psx_simlink_bridge.ini` (in that order), and the legacy file is renamed when possible. The Cargo binary target currently uses the same name on other platforms; platform-specific packaging will be handled separately.
+The Windows INI filename is always `PSX-Simlink-Bridge.ini`, regardless of the executable name. If it is absent, existing settings are loaded from `PSX-Simlink-Bridge-Windows-x64.ini` or `psx_simlink_bridge.ini` (in that order), and the legacy file is renamed when possible. The Cargo binary target retains its Windows name; the macOS packaging script renames the executable inside the app bundle.
+
+## Build macOS (Apple Silicon)
+
+Requires native ARM64 Rust 1.95+, Xcode Command Line Tools and the root `psx.icns`. Initial deployment target macOS 13.0 (not yet validated on that version). Intel/Universal builds are not included.
+
+```sh
+./build_macos.sh
+```
+
+Output:
+- `target/macos/PSX Simlink Bridge.app`
+- `target/macos/PSX-Simlink-Bridge-macOS-arm64.zip` (GitHub release asset)
+
+The script compiles Rust and native Objective-C/AppKit, creates the app bundle, ad-hoc signs and verifies it, and packages it using ditto. Ad-hoc signing is not notarization; Gatekeeper may still block downloaded builds.
+
+The macOS version is set in `macos-version.txt`. Windows retains the Cargo package version. Both use the same Rust PSX/SDK worker and telemetry parser.
+
+## macOS interface and preferences
+
+Native AppKit window and menu-bar status item with green/orange badge. Click the status item for Show / Hide Window, Settings, Debug, About and Quit. Closing or minimizing the window keeps the bridge running. Start minimized opens only the status item. `--headless` creates no window, status item, Dock icon or updater worker. A per-user advisory lock prevents duplicates; normal relaunch requests the existing GUI to show, but a headless instance stays headless.
+
+Settings are stored in UserDefaults, domain `com.jamiejanssen.psxsimlinkbridge.v2`, not an INI. AppKit saves the main window frame natively and restores it on an available display. Save applies immediately, Default fills factory values, Cancel discards edits. CLI overrides are session-only unless explicitly saved in Settings.
+
+PSX Launcher executable and arguments:
+
+```sh
+"/Applications/PSX Simlink Bridge.app/Contents/MacOS/PSX-Simlink-Bridge-macOS-arm64" --headless
+```
 
 ## Window position (Windows)
 
@@ -29,7 +57,7 @@ New valid PSX `Qs121` position messages drive ownship emissions (typically aroun
 
 On Windows the bridge uses a native window and a persistent notification area icon with a green badge when both connections are active, or orange otherwise. Minimizing or closing the window hides it in the notification area; Exit stops the application. If Windows cannot register the tray icon, normal taskbar minimization remains available as a fallback. Settings, Debug and About are available from the window and tray menu. Debug shows recent SDK logs and telemetry diagnostics.
 
-Settings (PSX host, port, offset and Start minimized) are stored in an INI alongside the executable. Default fills in all factory settings (127.0.0.1, port 10747, offset -17 m, Start minimized off); Save applies and persists them. Cancel discards unsaved changes. CLI options override the loaded values for the current launch. The Windows application has no console. On other platforms the console remains available.
+Settings (PSX host, port, offset and Start minimized) are stored in an INI alongside the executable. Default fills in all factory settings (127.0.0.1, port 10747, offset -17 m, Start minimized off); Save applies and persists them. Cancel discards unsaved changes. CLI options override the loaded values for the current launch. Windows and macOS have native interfaces; the console remains available on other platforms.
 
 RX counts valid PSX position messages; TX counts successful submissions to the SDK while connected, not confirmed network transmissions. Both are rolling five-second rates. Windows display data is refreshed every 500 ms and the main window is repainted only when displayed values change and it is visible. Verbose SDK logs are filtered when Debug is closed; the Windows PSX idle read timeout is 100 ms. Incoming telemetry remains event-driven, independent of display refresh.
 
@@ -44,18 +72,20 @@ Windows startup modes:
 - `-ip HOST` / `--ip HOST`: PSX host.
 - `-port PORT` / `--port PORT`: PSX port.
 - `--offset METERS`: absolute position offset; default -17 m (forward), positive aft, zero unmodified.
-- `--debug`: open the Debug window on Windows (unless `--headless` is set), or console diagnostics elsewhere.
-- `--headless`: Windows-only hidden startup, without a tray icon.
+- `--debug`: open the Debug window on Windows/macOS (unless `--headless` is set), or console diagnostics elsewhere.
+- `--headless`: Windows/macOS hidden startup, without a tray/status icon or updater.
 - `--help`: usage.
 
 The previous manual SimLink host and port options have been removed: discovery is handled by the official SDK. Displayed coordinates remain the original PSX coordinates.
 
-## Updates (Windows)
+## Updates (Windows and macOS)
 
-Beta 8 uses [PSX-Updater 0.2.0](https://github.com/JamieJanssen/PSX-Updater), pinned to a Git commit. It checks this repository's public Releases API on startup without blocking telemetry. Settings > Check for updates is enabled by default; Save applies immediately and persists in the INI. Disabled and headless launches make no update requests. The popup offers Download, Later and Skip version. Download opens the compatible Windows x64 release asset in the browser. No automatic installation. macOS/console update UI is not integrated yet.
+Beta 8 uses [PSX-Updater 0.2.0](https://github.com/JamieJanssen/PSX-Updater), pinned to a Git commit. It checks this repository's public Releases API on startup without blocking telemetry. Settings > Check for updates is enabled by default; Save applies immediately and persists in the INI. Disabled and headless launches make no update requests. The popup offers Download, Later and Skip version. Download opens the compatible asset in the browser. No automatic installation. macOS beta.1 uses the same pinned updater 0.2.0 and its existing non-Windows reqwest/rustls backend, native AppKit panel and UserDefaults preferences. Console-only builds have no updater.
+
+Windows and macOS can release independently: tags use semantic versions (e.g. `v2.0.0-beta.1`) and the updater selects only releases containing its exact platform asset (`PSX-Simlink-Bridge-Windows-x64.exe` or `PSX-Simlink-Bridge-macOS-arm64.zip`). Do not reuse a version for a different build of the same platform. The final stable release can contain both assets.
 
 The displayed altitude now uses Qs562 indicated altitude, showing a dash until available. SimLink payload remains unchanged.
 
-Development build: compilation, live testing and CPU measurements of this revision are pending. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
+macOS beta.1: compilation, SDK discovery, live telemetry, updater, signing and window/menu behavior still require macOS testing. The shared-worker refactor requires a Windows regression build. Existing PSX telemetry mappings are unchanged; G-force, pause and slew remain provisional. Traffic is not included.
 
 Prebuilt binaries, when published, are available from the [Releases page](https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases).

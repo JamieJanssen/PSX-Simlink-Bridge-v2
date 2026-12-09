@@ -3,3 +3,5 @@
 Cargo.lock
 /PSX-Simlink-Bridge-Windows-x64.ini
 /PSX-Simlink-Bridge.ini
+
+.DS_Store

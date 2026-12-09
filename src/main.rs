@@ -1,9 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(windows)]
 mod gui;
+#[cfg(any(windows, target_os = "macos"))]
+mod bridge;
+#[cfg(target_os = "macos")]
+mod macos;
 use simlink_source_sdk as sdk;
 use std::sync::Mutex;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use std::{sync::Arc, thread, io::{Read, Write, ErrorKind}};
 use std::{error::Error, f64::consts::PI, net::{TcpStream, ToSocketAddrs}, time::{Duration, Instant}};
 const RATE_WINDOW: Duration = Duration::from_secs(5);
@@ -105,24 +109,27 @@ impl State {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const VERSION: &str = env!("PSX_MACOS_VERSION");
+#[cfg(not(any(windows, target_os = "macos")))]
 const WIDTH: usize = 94;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn enable_console_ansi() -> std::io::Result<()> { Ok(()) }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn clear(){print!("\x1b[H\x1b[2J\x1b[H");}
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn top(title:&str, right:&str){
     let left=format!("─ {title} ");
     let end=if right.is_empty(){String::new()}else{format!(" {right} ─")};
     println!("┌{}{}{}┐",left,"─".repeat(WIDTH.saturating_sub(left.chars().count()+end.chars().count())),end);
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn row(value:&str){println!("│ {:width$} │",value,width=WIDTH-2);}
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn bottom(){println!("└{}┘","─".repeat(WIDTH));}
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn status_row(label:&str,status:&str,rate:&str){
     let color=if status=="Connected"{"\x1b[32m"}else{""};
     let reset=if color.is_empty(){""}else{"\x1b[0m"};
@@ -130,7 +137,7 @@ fn status_row(label:&str,status:&str,rate:&str){
     let padding=(WIDTH-15).saturating_sub(visible.chars().count()+rate.chars().count());
     println!("│ {:<10} │ {}{}{}{}{} │",label,color,visible,reset," ".repeat(padding),rate);
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn header(psx:&str,simlink:&str,rates:Option<(f64,f64)>){
     clear();
     top(&format!("PSX Simlink Bridge {VERSION}"),"Jamie Janssen");
@@ -141,14 +148,14 @@ fn header(psx:&str,simlink:&str,rates:Option<(f64,f64)>){
     println!();
     top("Live Flight Data","");
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn draw_wait(psx:&str,simlink:&str){
     header(psx,simlink,None);
     row("Waiting for flight data");
     bottom();
     let _=std::io::stdout().flush();
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn redraw(s:&State,rates:(f64,f64),simlink:&str){
     header("Connected",simlink,Some(rates));
     if !s.ready(){ row("Waiting for flight data"); bottom(); let _=std::io::stdout().flush(); return; }
@@ -181,8 +188,8 @@ struct LinkStatus {
     state: Mutex<sdk::ConnectionState>,
     rejection: Mutex<Option<String>>,
     debug: bool,
-    #[cfg(windows)]
-    shared: Option<gui::Shared>,
+    #[cfg(any(windows, target_os = "macos"))]
+    shared: Option<bridge::Shared>,
 }
 impl LinkStatus {
     fn label(&self) -> String {
@@ -204,8 +211,8 @@ impl LinkStatus {
 }
 impl sdk::StateListener for LinkStatus {
     fn changed(&self, state:sdk::ConnectionState) {
-        #[cfg(windows)]
-        if let Some(shared)=&self.shared { gui::log(shared,format!("[SIMLINK] {state:?}")); }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(shared)=&self.shared { bridge::log(shared,format!("[SIMLINK] {state:?}")); }
         if self.debug { println!("[SIMLINK] {state:?}"); }
         *self.state.lock().expect("state lock")=state;
         *self.rejection.lock().expect("rejection lock")=None;
@@ -217,25 +224,25 @@ impl sdk::RejectionListener for LinkStatus {
             .or(rejection.message.clone()).unwrap_or_else(||rejection.code.clone());
         if self.debug { eprintln!("[SIMLINK] Rejected {}: {detail}",rejection.code);
             for issue in &rejection.issues { eprintln!("  {}: {}",issue.path,issue.message); } }
-        #[cfg(windows)]
-        if let Some(shared)=&self.shared { gui::log(shared,format!("[SIMLINK] Rejected {}: {detail}",rejection.code)); for issue in &rejection.issues {gui::log(shared,format!("  {}: {}",issue.path,issue.message));} }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(shared)=&self.shared { bridge::log(shared,format!("[SIMLINK] Rejected {}: {detail}",rejection.code)); for issue in &rejection.issues {bridge::log(shared,format!("  {}: {}",issue.path,issue.message));} }
         *self.rejection.lock().expect("rejection lock")=Some(detail);
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 struct SdkLog;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl sdk::LogListener for SdkLog {
     fn log(&self, level:sdk::LogLevel, message:String) { eprintln!("[SDK {level:?}] {message}"); }
 }
 fn tcp(host:&str,port:u16)->Result<TcpStream,Box<dyn Error>> {
     let addr=(host,port).to_socket_addrs()?.next().ok_or("No address")?;
     let s=TcpStream::connect_timeout(&addr,Duration::from_secs(3))?;
-    s.set_read_timeout(Some(Duration::from_millis(if cfg!(windows) {100} else {20})))?;
+    s.set_read_timeout(Some(Duration::from_millis(if cfg!(any(windows, target_os = "macos")) {100} else {20})))?;
     s.set_write_timeout(Some(Duration::from_secs(3)))?;
     Ok(s)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn run(host:&str,port:u16,source:&sdk::Source,link:&LinkStatus,offset:f64,debug:bool)->Result<(),Box<dyn Error>> {
     if debug { println!("[PSX] Connecting to {host}:{port}"); } else { draw_wait("Connecting",&link.label()); }
     let mut psx=tcp(host,port)?;
@@ -286,7 +293,7 @@ fn run(host:&str,port:u16,source:&sdk::Source,link:&LinkStatus,offset:f64,debug:
         }
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main()->Result<(),Box<dyn Error>>{
     let mut host="127.0.0.1".to_string();let mut port=10747u16;
     let mut offset=-17.0f64; let mut debug=false;
@@ -323,6 +330,9 @@ fn main()->Result<(),Box<dyn Error>>{
         thread::sleep(Duration::from_secs(2));
     }
 }
+
+#[cfg(target_os = "macos")]
+fn main()->Result<(),Box<dyn Error>> { macos::main() }
 
 #[cfg(windows)]
 fn main() {

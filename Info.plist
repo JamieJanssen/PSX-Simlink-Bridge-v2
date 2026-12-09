@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>PSX Simlink Bridge</string>
+<key>CFBundleDisplayName</key><string>PSX Simlink Bridge</string>
+<key>CFBundleIdentifier</key><string>com.jamiejanssen.psxsimlinkbridge.v2</string>
+<key>CFBundleExecutable</key><string>PSX-Simlink-Bridge-macOS-arm64</string>
+<key>CFBundleIconFile</key><string>psx.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>2.0.0</string>
+<key>CFBundleVersion</key><string>2.0.1</string>
+<key>PSXReleaseVersion</key><string>2.0.0-beta.1</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>PSX Simlink Bridge connects to Aerowinx PSX and discovers SimLink on the local network.</string>
+<key>NSHumanReadableCopyright</key><string>Copyright © 2026 Jamie Janssen</string>
+</dict></plist>
