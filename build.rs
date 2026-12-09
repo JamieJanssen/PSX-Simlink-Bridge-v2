@@ -2,10 +2,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         use std::{path::PathBuf, process::Command};
         println!("cargo:rerun-if-changed=src/macos_ui.m");
-        println!("cargo:rerun-if-changed=macos-version.txt");
         println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
-        let v=std::fs::read_to_string("macos-version.txt").expect("macOS version");
-        println!("cargo:rustc-env=PSX_MACOS_VERSION={}",v.trim());
         assert_eq!(std::env::var("CARGO_CFG_TARGET_ARCH").unwrap(),"aarch64","macOS beta is ARM64 only");
         let out=PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         let obj=out.join("macos_ui.o"); let lib=out.join("libpsx_macos_ui.a");

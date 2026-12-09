@@ -5,7 +5,8 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
     echo "Build on an Apple Silicon Mac with native ARM64 Rust." >&2; exit 1
 fi
 export MACOSX_DEPLOYMENT_TARGET=13.0
-VERSION=$(tr -d '\r\n' < macos-version.txt)
+VERSION=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+test -n "$VERSION"
 TARGET=aarch64-apple-darwin
 rustup target add "$TARGET"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"

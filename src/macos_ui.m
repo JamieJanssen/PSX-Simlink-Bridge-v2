@@ -80,7 +80,8 @@ static NSImage *Badge(BOOL good){
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSDictionary *pending;
 @property(nonatomic,copy) NSString *version;
-@property(nonatomic) BOOL startMinimized,startDebug,good,haveBadge;
+@property(nonatomic) BOOL startMinimized,startDebug,good,haveBadge,headless;
+@property(nonatomic,strong) NSDictionary *initialUpdate;
 @end
 @implementation BridgeUI
 - (void)activate{[NSApp activateIgnoringOtherApps:YES];}
@@ -123,18 +124,20 @@ static NSImage *Badge(BOOL good){
     [w center];[w setFrameUsingName:@"PSXSimlinkBridge.MainWindow"];[w setFrameAutosaveName:@"PSXSimlinkBridge.MainWindow"];Clamp(w);
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n{
-    (void)n;self.version=Take(psx_version());[self window];[self menu];
+    (void)n;self.version=Take(psx_version());
+    if(self.headless){if(self.initialUpdate)[self showUpdate:self.initialUpdate];else[NSApp stop:nil];return;}
+    [self window];[self menu];
     [[NSDistributedNotificationCenter defaultCenter] addObserver:self selector:@selector(reopen:) name:Reopen object:nil];
     self.timer=[NSTimer timerWithTimeInterval:0.5 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
     if(!self.startMinimized)[self show];if(self.startDebug)[self openDebug:nil];[self tick:nil];
 }
-- (void)show{Clamp(self.main);if(self.main.miniaturized)[self.main deminiaturize:nil];[self.main makeKeyAndOrderFront:nil];[self activate];}
+- (void)show{if(self.headless)return;Clamp(self.main);if(self.main.miniaturized)[self.main deminiaturize:nil];[self.main makeKeyAndOrderFront:nil];[self activate];}
 - (void)reopen:(NSNotification *)n{(void)n;[self show];}
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v{(void)a;(void)v;[self show];return YES;}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a{(void)a;return NO;}
 - (BOOL)windowShouldClose:(NSWindow *)w{
-    if(w==self.debug)psx_set_debug(0);if(w==self.update)self.pending=nil;[w orderOut:nil];return NO;
+    if(w==self.debug)psx_set_debug(0);if(w==self.update){[self later:nil];return NO;}[w orderOut:nil];return NO;
 }
 - (void)windowDidMiniaturize:(NSNotification *)n{if(n.object==self.main)[self.main orderOut:nil];}
 - (void)toggle:(id)s{(void)s;if(self.main.visible&&!self.main.miniaturized)[self.main orderOut:nil];else[self show];}
@@ -185,7 +188,7 @@ static NSImage *Badge(BOOL good){
     Button(v,@"Skip version",16,19,116,self,@selector(skip:));Button(v,@"Later",200,19,90,self,@selector(later:));Button(v,@"Download",295,19,108,self,@selector(download:)).keyEquivalent=@"\r";
     [self.update makeKeyAndOrderFront:nil];[self activate];
 }
-- (void)later:(id)s{(void)s;[self.update orderOut:nil];self.pending=nil;}
+- (void)later:(id)s{(void)s;[self.update orderOut:nil];self.pending=nil;if(self.headless){[NSApp stop:nil];NSEvent *wake=[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];[NSApp postEvent:wake atStart:YES];}}
 - (void)skip:(id)s{NSString *v=self.pending[@"version"];if(v.length)psx_skip_update(v.UTF8String);[self later:s];}
 - (void)download:(id)s{NSString *u=self.pending[@"url"];if([u hasPrefix:@"https://github.com/JamieJanssen/PSX-Simlink-Bridge-v2/releases/download/"]){NSURL *url=[NSURL URLWithString:u];if(url)[[NSWorkspace sharedWorkspace] openURL:url];}[self later:s];}
 - (void)tick:(NSTimer *)timer{
@@ -203,9 +206,9 @@ static NSImage *Badge(BOOL good){
 }
 - (void)applicationWillTerminate:(NSNotification *)n{(void)n;[self.timer invalidate];[[NSDistributedNotificationCenter defaultCenter] removeObserver:self];if(self.status)[NSStatusBar.systemStatusBar removeStatusItem:self.status];}
 @end
-void psx_run_app(int minimized,int debug){
+void psx_run_app(int minimized,int debug,int headless,const char *initialUpdate){
     @autoreleasepool{
         NSApplication *app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyAccessory];
-        BridgeUI *ui=[BridgeUI new];ui.startMinimized=minimized!=0;ui.startDebug=debug!=0;app.delegate=ui;[app run];app.delegate=nil;
+        BridgeUI *ui=[BridgeUI new];ui.startMinimized=minimized!=0;ui.startDebug=debug!=0;ui.headless=headless!=0;if(initialUpdate){id value=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:initialUpdate length:strlen(initialUpdate)] options:0 error:NULL];if([value isKindOfClass:NSDictionary.class])ui.initialUpdate=value;}app.delegate=ui;[app run];app.delegate=nil;
     }
 }

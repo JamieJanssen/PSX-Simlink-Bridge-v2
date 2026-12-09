@@ -109,10 +109,7 @@ impl State {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-#[cfg(target_os = "macos")]
-const VERSION: &str = env!("PSX_MACOS_VERSION");
 #[cfg(not(any(windows, target_os = "macos")))]
 const WIDTH: usize = 94;
 #[cfg(not(any(windows, target_os = "macos")))]

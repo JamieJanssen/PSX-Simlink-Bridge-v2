@@ -231,7 +231,7 @@ unsafe extern "system" fn dialog_proc(h:HWND,msgid:u32,wp:WPARAM,lp:LPARAM)->LRE
                     if let (Ok(port),Ok(offset))=(port,offset){if !host.is_empty()&&!host.contains(['\r','\n'])&&port!=0&&offset.is_finite(){
                         let (skipped,x,y)={let m=app.shared.lock().unwrap();(m.config.skipped.clone(),m.config.x,m.config.y)};
                         let c=Config{host,port,offset,minimized:SendMessageW(app.edit[3],0x00f0,0,0)==1,updates:SendMessageW(app.edit[4],0x00f0,0,0)==1,skipped,x,y};
-                        match save(&c){Ok(())=>{let enabled=c.updates&&!app.headless;app.shared.lock().unwrap().config=c;app.updater.set_enabled(enabled,update_config());if !enabled && app.update_dialog!=0{PostMessageW(app.update_dialog,WM_CLOSE,0,0);}PostMessageW(h,WM_CLOSE,0,0);},Err(e)=>msg(h,&format!("Cannot save INI: {e}"))}return 0;
+                        match save(&c){Ok(())=>{let enabled=c.updates;app.shared.lock().unwrap().config=c;app.updater.set_enabled(enabled,update_config());if !enabled && app.update_dialog!=0{PostMessageW(app.update_dialog,WM_CLOSE,0,0);}PostMessageW(h,WM_CLOSE,0,0);},Err(e)=>msg(h,&format!("Cannot save INI: {e}"))}return 0;
                     }}msg(h,"Enter a valid host, port and offset.");
                 },
                 DEFAULTS=>{
@@ -247,8 +247,8 @@ unsafe extern "system" fn dialog_proc(h:HWND,msgid:u32,wp:WPARAM,lp:LPARAM)->LRE
         },
         WM_COMMAND if h==app.update_dialog=>{
             match wp as u16{
-                UPDATE_DOWNLOAD=>{if app.shared.lock().unwrap().config.updates&&!app.headless{if let Some(u)=&app.update{ShellExecuteW(h,w("open").as_ptr(),w(&u.url).as_ptr(),null(),null(),SW_SHOWNORMAL);}}},
-                UPDATE_SKIP=>{if let Some(u)=&app.update{let mut c=app.shared.lock().unwrap().config.clone();c.skipped=u.version.to_string();if save(&c).is_ok(){app.shared.lock().unwrap().config.skipped=c.skipped;}}},
+                UPDATE_DOWNLOAD=>{if app.shared.lock().unwrap().config.updates{if let Some(u)=&app.update{ShellExecuteW(h,w("open").as_ptr(),w(&u.url).as_ptr(),null(),null(),SW_SHOWNORMAL);}}},
+                UPDATE_SKIP=>{if let Some(u)=&app.update{let mut c=load();c.skipped=u.version.to_string();if save(&c).is_ok(){app.shared.lock().unwrap().config.skipped=c.skipped;}}},
                 UPDATE_LATER=>{},_=>return 0
             }PostMessageW(h,WM_CLOSE,0,0);0
         },
@@ -271,7 +271,7 @@ unsafe extern "system" fn proc(h:HWND,id:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
             if a.tray||a.hidden{ShowWindow(h,SW_HIDE);0}else{DefWindowProcW(h,id,wp,lp)}
         },
         WM_CLOSE=>{if !a.hidden && !a.tray{a.tray=tray(a,NIM_ADD);}if a.tray||a.hidden{ShowWindow(h,SW_HIDE);}else{ShowWindow(h,SW_MINIMIZE);}0},
-        WM_SHOW=>{show(a);0},
+        WM_SHOW=>{if !a.headless{show(a);}0},
         WM_TRAY=>{match lp as u32{WM_LBUTTONUP=>show(a),WM_RBUTTONUP=>popup(a),_=>{}}0},
         WM_COMMAND=>{match wp as u16{
             SHOW=>{if IsWindowVisible(h)!=0{ShowWindow(h,SW_HIDE);}else{show(a);}},
@@ -280,7 +280,7 @@ unsafe extern "system" fn proc(h:HWND,id:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
         x if x==WM_APP+3=>{DestroyWindow(h);0},
         WM_TIMER=>{
             if let Some(result)=a.updater.poll(update_config()) {match result {
-                Ok(Some(u))=>{let eligible={let c=&a.shared.lock().unwrap().config;c.updates&&c.skipped!=u.version.to_string()};if eligible&&!a.headless&&a.update_dialog==0{show_update(a,u);}},
+                Ok(Some(u))=>{let eligible={let c=&a.shared.lock().unwrap().config;c.updates&&c.skipped!=u.version.to_string()};if eligible&&a.update_dialog==0{show_update(a,u);}},
                 Err(e)=>{if a.shared.lock().unwrap().debug{log(&a.shared,format!("[Updater] {e}"));}},_=>{}
             }}
             let psx=a.shared.lock().unwrap().psx;let good=psx&&a.link.connected();
@@ -337,7 +337,7 @@ pub(super) fn main()->Result<(),Box<dyn std::error::Error>>{
         child(h,"BUTTON","Exit",EXIT,400,340,90,28,WS_TABSTOP,app.font);
         if !hide{app.tray=tray(&mut app,NIM_ADD);if !c.minimized||!app.tray{ShowWindow(h,SW_SHOW);}if debug_start{debug(&mut app);}}
         SetTimer(h,1,500,None);thread::spawn(move||worker(shared,link));
-        app.updater.set_enabled(c.updates&&!hide,update_config());
+        app.updater.set_enabled(c.updates,update_config());
         let mut message:MSG=zeroed();while GetMessageW(&mut message,0,0,0)>0{TranslateMessage(&message);DispatchMessageW(&message);}
         DeleteObject(app.font);DeleteObject(app.big);CloseHandle(mutex);
     }Ok(())

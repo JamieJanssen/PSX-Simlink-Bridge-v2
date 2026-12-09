@@ -9,7 +9,7 @@ unsafe extern "C" {
     fn psx_free_c_string(value:*mut c_char);
     fn psx_lock_instance()->c_int;
     fn psx_notify_existing();
-    fn psx_run_app(minimized:c_int,debug:c_int);
+    fn psx_run_app(minimized:c_int,debug:c_int,headless:c_int,initial_update:*const c_char);
 }
 struct Context {shared:Shared,link:Arc<LinkStatus>,updater:psx_updater::Checker}
 static CTX:OnceLock<Mutex<Context>>=OnceLock::new();
@@ -114,11 +114,27 @@ pub(super) fn main()->Result<(),Box<dyn Error>>{
     let shared=Arc::new(Mutex::new(Model::new(c.clone(),debug&&!headless)));
     let link=Arc::new(LinkStatus{state:Mutex::new(sdk::ConnectionState::Searching),connection_epoch:Default::default(),rejection:Mutex::new(None),debug:false,shared:Some(shared.clone())});
     sdk::set_logger(Arc::new(Logger(shared.clone())),sdk::LogLevel::Debug);
-    // Headless: no NSApplication or updater, only the shared worker.
-    if headless{bridge::worker(shared,link);return Ok(())}
+    // With updates disabled, headless needs only the shared worker.
+    if headless&&!c.updates{bridge::worker(shared,link);return Ok(())}
     let mut updater=psx_updater::Checker::default();updater.set_enabled(c.updates,update_config());
     CTX.set(Mutex::new(Context{shared:shared.clone(),link:link.clone(),updater})).map_err(|_|"Context already initialized")?;
     thread::spawn(move||bridge::worker(shared,link));
-    unsafe{psx_run_app(c.minimized as c_int,debug as c_int)}
+    if headless {
+        // Poll the nonblocking checker on the main thread while telemetry runs independently.
+        // Only initialize AppKit if a compatible, non-skipped update actually exists.
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+        let mut pending=std::ptr::null_mut();
+        loop {
+            pending=psx_poll_update();
+            if !pending.is_null()||std::time::Instant::now()>=deadline {break}
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if !pending.is_null(){
+            unsafe{psx_run_app(1,0,1,pending);psx_string_free(pending);}
+        }
+        // Keep the worker alive without opening any other UI. Launcher may terminate us.
+        loop {thread::park();}
+    }
+    unsafe{psx_run_app(c.minimized as c_int,debug as c_int,0,std::ptr::null())}
     Ok(())
 }
