@@ -1,6 +1,6 @@
 # PSX Simlink Bridge
 
-Version 2.0.0-beta.11 (Windows x64 and macOS ARM64) — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
+Version 2.0.0-beta.12 (Windows x64 and macOS ARM64) — live Aerowinx PSX telemetry via the official [Navigraph Simlink Source SDK](https://github.com/navigraph/simlink-source-sdk).
 
 ## Download
 
@@ -76,7 +76,9 @@ Since beta.7, the position offset is no longer displayed in the main window. It 
 
 PSX defaults to 127.0.0.1:10747. The SDK discovers SimLink locally and via mDNS on the network, manages its connection independently of PSX, and handles reconnection and protocol rate limiting. The bridge registers as Aerowinx PSX.
 
-New valid PSX `Qs121` position messages drive ownship emissions (typically around 5 Hz). Multiple positions received in one TCP read are coalesced to the latest state. The SDK applies its own 10 Hz limit and may coalesce or drop queued data; the bridge does not periodically repeat old positions. Since Windows beta.10 / macOS beta.2, one initial ownship submission is made as soon as the current PSX session has complete required flight data and SimLink is connected, even if no new Qs121 arrives. SimLink reconnects trigger a new initial submission; PSX reconnects discard the old state. Failed initial submissions retry on fresh positions or at most once per second while idle. After successful initialization, transmission remains event-driven.
+On Windows and macOS, the bridge submits telemetry as soon as Simlink is connected and the current PSX session has complete flight data. New valid `Qs121` positions trigger immediate updates (typically around 5 Hz). Multiple positions in one TCP read are combined into a single update with the latest state.
+
+Since beta.12, after one second without a position update, the bridge resubmits the latest state at 1 Hz while both connections remain active. This also applies in headless mode. Simlink reconnects trigger an immediate submission. PSX reconnects discard all previous flight data. The SDK limits ownship traffic to 10 Hz and may combine or drop submissions.
 
 On Windows the bridge uses a native window and a persistent notification area icon with a green badge when both connections are active, or orange otherwise. Minimizing or closing the window hides it in the notification area; Exit stops the application. If Windows cannot register the tray icon, normal taskbar minimization remains available as a fallback. Settings, Debug and About are available from the window and tray menu. Debug shows recent SDK logs and telemetry diagnostics.
 

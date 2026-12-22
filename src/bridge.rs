@@ -29,17 +29,30 @@ fn flight(s:&State)->[String;10]{
     if !s.ready(){return std::array::from_fn(|_|"—".into())}
     [format!("{:.6}°",s.lat.unwrap()),format!("{:.6}°",s.lon.unwrap()),s.indicated.map(|v|format!("{v:.0} ft")).unwrap_or_else(||"—".into()),format!("{:.0}°",s.thdg.unwrap()),format!("{:.0}°",norm(s.thdg.unwrap()-s.mag_var)),format!("{:.0}°",s.bank.unwrap()),format!("{:.0} kt",s.ias.unwrap()),format!("{:.0} kt",s.tas.unwrap()),format!("{:.0} kt",s.gs),format!("{:04}",s.squawk)]
 }
-// One successful initial submission per PSX session and SimLink connection epoch.
-// Failed initialization retries are throttled, while fresh Qs121 remains event-driven.
+// Scoped to one PSX session. A new Simlink epoch always gets an immediate attempt.
 #[derive(Default)]
-struct InitialSend {
-    sent_epoch:Option<u64>,
-    last_attempt:Option<(u64,Instant)>,
+struct TelemetrySchedule {
+    sent_epoch: Option<u64>,
+    next_idle: Option<(u64, Instant)>,
 }
-impl InitialSend {
-    fn needed(&self,epoch:u64)->bool {self.sent_epoch!=Some(epoch)}
-    fn due(&self,epoch:u64,now:Instant)->bool {
-        self.needed(epoch) && self.last_attempt.map_or(true,|(e,t)|e!=epoch||now.duration_since(t)>=Duration::from_secs(1))
+impl TelemetrySchedule {
+    fn begin_send(&mut self, epoch: u64, now: Instant, fresh: bool) -> bool {
+        let interval = Duration::from_secs(1);
+        let mut next = now + interval;
+        if let Some((previous, deadline)) = self.next_idle {
+            if previous == epoch && !fresh {
+                if now < deadline {
+                    return false;
+                }
+                // Absorb read-timeout jitter without replaying missed ticks after sleep.
+                if now < deadline + interval {
+                    next = deadline + interval;
+                }
+            }
+        }
+        // Throttle idle retries even when the SDK rejects the submission.
+        self.next_idle = Some((epoch, next));
+        true
     }
 }
 fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Result<(),Box<dyn std::error::Error>>{
@@ -49,7 +62,7 @@ fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Resul
     log(shared,format!("[PSX] Connected to {}:{}",c.host,c.port));
     let mut state=State::fresh();let mut buffer=Vec::new();let mut temp=[0u8;8192];let mut rates=Rates::new();
     let mut last_psx=Instant::now();let mut last_ui=Instant::now();let mut last_log=Instant::now();
-    let mut initial=InitialSend::default();
+    let mut schedule=TelemetrySchedule::default();
     loop {
         let mut fresh=false;
         if connection_changed(&shared.lock().unwrap().config,c){return Ok(())}
@@ -74,16 +87,14 @@ fn session(c:&Config,shared:&Shared,source:&sdk::Source,link:&LinkStatus)->Resul
         if state.ready() {
             if let Some(epoch)=link.connected_epoch() {
                 let now=Instant::now();
-                let initializing=initial.needed(epoch);
-                if fresh || initial.due(epoch,now) {
-                    if initializing {initial.last_attempt=Some((epoch,now));}
+                if schedule.begin_send(epoch,now,fresh) {
                     let data=payload(&state,c.offset);
                     let detail=if shared.lock().unwrap().debug && last_log.elapsed()>=Duration::from_secs(1){last_log=Instant::now();Some(format!("[TX] {data:?}"))}else{None};
                     match source.emit_telemetry_ownship(data){
                         Ok(())=>{
                             rates.tx.push_back(Instant::now());
-                            if initializing {
-                                initial.sent_epoch=Some(epoch);
+                            if schedule.sent_epoch != Some(epoch) {
+                                schedule.sent_epoch=Some(epoch);
                                 log(shared,"[TX] Initial telemetry submitted".into());
                             }
                             if let Some(d)=detail{log(shared,d)}
@@ -113,19 +124,43 @@ pub(super) fn worker(shared:Shared,link:Arc<LinkStatus>){
 }
 
 #[cfg(test)]
-mod initial_tests {
+mod schedule_tests {
     use super::*;
+
     #[test]
-    fn initial_send_once_per_epoch_and_psx_session() {
-        let now=Instant::now();
-        let mut i=InitialSend::default();
-        assert!(i.due(1,now));
-        i.last_attempt=Some((1,now));
-        assert!(!i.due(1,now));
-        assert!(i.due(1,now+Duration::from_secs(1)));
-        i.sent_epoch=Some(1);
-        assert!(!i.due(1,now+Duration::from_secs(10)));
-        assert!(i.due(2,now));
-        assert!(InitialSend::default().due(1,now));
+    fn idle_repeats_without_accumulating_read_delays() {
+        let t = Instant::now();
+        let mut s = TelemetrySchedule::default();
+        assert!(s.begin_send(1, t, false));
+        s.sent_epoch = Some(1);
+        assert!(!s.begin_send(1, t + Duration::from_millis(999), false));
+        assert!(s.begin_send(1, t + Duration::from_millis(1050), false));
+        assert!(s.begin_send(1, t + Duration::from_secs(2), false));
+        let wake = t + Duration::from_secs(60);
+        assert!(s.begin_send(1, wake, false));
+        assert!(!s.begin_send(1, wake, false));
+    }
+
+    #[test]
+    fn fresh_positions_reset_idle_deadline() {
+        let t = Instant::now();
+        let mut s = TelemetrySchedule::default();
+        assert!(s.begin_send(1, t, true));
+        assert!(s.begin_send(1, t + Duration::from_millis(200), true));
+        assert!(!s.begin_send(1, t + Duration::from_secs(1), false));
+        assert!(s.begin_send(1, t + Duration::from_millis(1200), false));
+    }
+
+    #[test]
+    fn failed_attempts_are_throttled_and_reconnects_send_immediately() {
+        let t = Instant::now();
+        let mut s = TelemetrySchedule::default();
+        assert!(s.begin_send(1, t, false));
+        assert!(!s.begin_send(1, t, false));
+        let retry = t + Duration::from_secs(1);
+        assert!(s.begin_send(1, retry, false));
+        s.sent_epoch = Some(1);
+        assert!(s.begin_send(2, retry, false));
+        assert!(TelemetrySchedule::default().begin_send(2, retry, false));
     }
 }
